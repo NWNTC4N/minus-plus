@@ -13,8 +13,23 @@ permissions:
   contents: write
 
 jobs:
+  # Önce tek bir taslak sürüm açılır; Windows ve Mac derlemeleri dosyalarını ona yükler, en sonda
+  # yayınlanır. (İki derleme sürümü aynı anda kendisi açarsa aynı etiketle iki ayrı sürüm oluşuyor.)
+  draft:
+    name: Taslak sürüm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Taslak sürümü aç
+        run: |
+          NOTES="İndirme sayfası: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Minus+ ${GITHUB_REF_NAME#v}" --notes "$NOTES" \
+            || gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build:
     name: ${{ matrix.name }}
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +71,16 @@ jobs:
         run: npm run build
 
       - name: Kurulum dosyasını üret ve yayınla
-        run: npx electron-builder ${{ matrix.target }} --publish always -c.publish.provider=github -c.publish.releaseType=release -c.publish.owner=${{ github.repository_owner }} -c.publish.repo=${{ github.event.repository.name }}
+        run: npx electron-builder ${{ matrix.target }} --publish always -c.publish.provider=github -c.publish.releaseType=draft -c.publish.owner=${{ github.repository_owner }} -c.publish.repo=${{ github.event.repository.name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    name: Sürümü yayınla
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Taslağı yayınla
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
