@@ -1,0 +1,17 @@
+node_modules/
+out/
+release/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+# Kamera modelleri derlemede indirilir (npm run kamera-kur), depoya konmaz
+app/src/renderer/public/mediapipe/
+# Derlemede yazılır
+app/resources/release.json
+.claude/

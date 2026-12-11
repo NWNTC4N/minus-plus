@@ -1,0 +1,147 @@
+// Eksi Saat — classify-video (Supabase Edge Function)
+// Eklenti bir YouTube videosunun bilgilerini gönderir; bu fonksiyon:
+//   1) video daha önce sınıflandırıldıysa ortak tablodan cevabı döndürür,
+//   2) değilse Gemini'ye "ders mi, eğlence mi?" diye sorar, cevabı tabloya yazar ve döndürür.
+// Gemini API anahtarı burada (sunucuda) saklanır; eklentiye ve arkadaşlarına hiç gitmez.
+//
+// Gerekli gizli değişken (Edge Functions -> Secrets):  GEMINI_API_KEY
+// İsteğe bağlı:                                         GEMINI_MODEL  (ör. gemini-3.5-flash-lite)
+// SUPABASE_URL ve SUPABASE_SERVICE_ROLE_KEY Supabase tarafından otomatik verilir.
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"];
+
+const SYSTEM_PROMPT = `Sen, Türkiye'deki üniversite öğrencilerinin (çoğu mühendislik) kullandığı bir ders çalışma kronometresinin YouTube video sınıflandırıcısısın.
+Görevin: verilen video bilgilerine bakıp, bu videoyu izlemenin "ders çalışmak" sayılıp sayılmayacağına karar vermek.
+
+"study" (ders) sayılanlar: ders anlatımı, üniversite/lise dersleri, konu anlatımı, soru çözümü, sınava hazırlık, programlama/mühendislik/bilim/matematik eğitimleri ve tutorial'lar, yabancı dil öğrenme, akademik konferans ve seminerler, bir yazılımın/aracın nasıl kullanılacağını öğreten eğitimler, "study with me" ve ders çalışma müziği/lofi gibi çalışırken arkada açılan içerikler.
+
+"fun" (eğlence) sayılanlar: oyun videoları ve yayınları, vlog, müzik klipleri, tepki (reaction) videoları, şaka/eğlence, spor, dizi/film/anime içerikleri ve özetleri, magazin, gündem ve haber yorumu, sohbet podcast'leri, ürün inceleme/kutu açılışı, alışveriş, motivasyon konuşmaları, "ilginç bilgiler" tarzı genel kültür eğlencesi, shorts.
+
+Kararsız kalırsan "fun" seç ve confidence değerini düşük ver. Başlık Türkçe ya da İngilizce olabilir.
+reason alanına Türkçe, en fazla 12 kelimelik kısa bir gerekçe yaz.`;
+
+// Aynı IP'den dakikada en fazla 30 istek (kötüye kullanıma karşı basit önlem)
+const hits = new Map<string, number[]>();
+function rateLimited(ip: string) {
+  const now = Date.now();
+  const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
+  arr.push(now);
+  hits.set(ip, arr);
+  return arr.length > 30;
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+}
+
+function dbHeaders() {
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const h: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
+  if (key.startsWith("eyJ")) h.Authorization = "Bearer " + key;
+  return h;
+}
+
+async function getCached(videoId: string) {
+  const url = `${Deno.env.get("SUPABASE_URL")}/rest/v1/video_verdicts?video_id=eq.${encodeURIComponent(videoId)}&select=verdict,reason`;
+  const r = await fetch(url, { headers: dbHeaders() });
+  if (!r.ok) return null;
+  const rows = await r.json();
+  return rows[0] || null;
+}
+
+async function saveVerdict(row: Record<string, unknown>) {
+  const url = `${Deno.env.get("SUPABASE_URL")}/rest/v1/video_verdicts?on_conflict=video_id`;
+  await fetch(url, {
+    method: "POST",
+    headers: { ...dbHeaders(), Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify(row),
+  });
+}
+
+async function askGemini(info: { title: string; channel: string; category: string; description: string; keywords: string[] }) {
+  const apiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!apiKey) throw new Error("GEMINI_API_KEY tanımlı değil (Edge Functions -> Secrets)");
+
+  const userText =
+    `Başlık: ${info.title}\n` +
+    `Kanal: ${info.channel}\n` +
+    `YouTube kategorisi: ${info.category || "bilinmiyor"}\n` +
+    `Etiketler: ${info.keywords.join(", ") || "-"}\n` +
+    `Açıklama (ilk kısım):\n${info.description || "-"}`;
+
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents: [{ role: "user", parts: [{ text: userText }] }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          verdict: { type: "STRING", enum: ["study", "fun"] },
+          confidence: { type: "NUMBER" },
+          reason: { type: "STRING" },
+        },
+        required: ["verdict", "confidence", "reason"],
+      },
+    },
+  };
+
+  const preferred = Deno.env.get("GEMINI_MODEL");
+  const models = preferred ? [preferred, ...FALLBACK_MODELS.filter((m) => m !== preferred)] : FALLBACK_MODELS;
+  let lastErr = "";
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(body),
+    });
+    if (r.status === 404) { lastErr = `${model} bulunamadı`; continue; } // model adı değişmişse sıradakini dene
+    if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    const data = await r.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error("Gemini boş cevap döndü");
+    const out = JSON.parse(text);
+    let verdict = out.verdict === "study" ? "study" : "fun";
+    if (typeof out.confidence === "number" && out.confidence < 0.6) verdict = "fun"; // emin değilse ders sayma
+    return { verdict, reason: String(out.reason || "").slice(0, 120), model };
+  }
+  throw new Error("Hiçbir Gemini modeli bulunamadı: " + lastErr + ". GEMINI_MODEL secret'ını güncel bir model adıyla ayarla.");
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "POST bekleniyor" }, 405);
+
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "?";
+  if (rateLimited(ip)) return json({ error: "Çok fazla istek, biraz bekle" }, 429);
+
+  try {
+    const p = await req.json();
+    const videoId = String(p.videoId || "");
+    if (!/^[\w-]{11}$/.test(videoId)) return json({ error: "Geçersiz videoId" }, 400);
+    const info = {
+      title: String(p.title || "").slice(0, 200),
+      channel: String(p.channel || "").slice(0, 100),
+      category: String(p.category || "").slice(0, 50),
+      description: String(p.description || "").slice(0, 1200),
+      keywords: (Array.isArray(p.keywords) ? p.keywords : []).slice(0, 15).map((k: unknown) => String(k).slice(0, 40)),
+    };
+    if (!info.title) return json({ error: "Başlık eksik" }, 400);
+
+    const cached = await getCached(videoId);
+    if (cached) return json({ verdict: cached.verdict, reason: cached.reason, cached: true });
+
+    const r = await askGemini(info);
+    await saveVerdict({ video_id: videoId, verdict: r.verdict, reason: r.reason, title: info.title, channel: info.channel, model: r.model });
+    return json({ verdict: r.verdict, reason: r.reason, cached: false });
+  } catch (e) {
+    return json({ error: String((e as Error).message || e) }, 500);
+  }
+});

@@ -1,0 +1,61 @@
+# Minus+ sürüm yayınlama
+# Nasıl kullanılır: app/package.json'daki "version"ı artır (ör. 0.2.0), değişiklikleri gönder,
+# sonra aynı numarayla bir etiket gönder:   git tag v0.2.0   ve   git push origin v0.2.0
+# Bu iş akışı Windows ve Mac kurulumlarını derleyip GitHub Releases'a yükler. Kurulu Windows
+# uygulamaları kendini günceller, Mac uygulamaları "Yeni sürüm çıktı" der.
+name: Sürüm yayınla
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: --win
+          - name: macOS
+            os: macos-latest
+            target: --mac
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Paketleri kur
+        run: npm ci
+
+      - name: Kamera modellerini indir
+        run: npm run kamera-kur
+
+      - name: Sürüm numarasını etiketten al
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+
+      - name: Depo bilgisini uygulamaya yaz (güncelleme denetimi için)
+        run: |
+          echo "{\"repo\":\"${{ github.repository }}\",\"site\":\"https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/\"}" > resources/release.json
+
+      - name: Derle
+        run: npm run build
+
+      - name: Kurulum dosyasını üret ve yayınla
+        run: npx electron-builder ${{ matrix.target }} --publish always -c.publish.provider=github -c.publish.releaseType=release -c.publish.owner=${{ github.repository_owner }} -c.publish.repo=${{ github.event.repository.name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

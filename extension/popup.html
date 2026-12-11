@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body data-mode="off">
+  <header>
+    <span class="logo">Eksi Saat</span>
+    <button id="openOptions" class="icon" title="Ayarlar">⚙️</button>
+  </header>
+
+  <div id="statusLine" class="status">Oturum yok</div>
+  <div id="net" class="net">+0:00:00</div>
+
+  <div class="split">
+    <div><span class="lbl">Çalışma</span><span id="study" class="pos">0:00:00</span></div>
+    <div><span class="lbl">Kayıp</span><span id="distract" class="neg">0:00:00</span></div>
+  </div>
+
+  <div id="videoBox" class="video" hidden>
+    <div id="videoTitle" class="vtitle"></div>
+    <div id="videoVerdict" class="vverdict"></div>
+    <button id="videoFix" class="vfix"></button>
+  </div>
+  <div id="ytLine" class="ytline" hidden></div>
+
+  <div class="buttons">
+    <button id="startBtn" class="primary">Başlat</button>
+    <button id="pauseBtn">Mola</button>
+    <button id="stopBtn" class="danger">Bitir</button>
+  </div>
+
+  <div class="today">Bugün toplam: <b id="today">+0:00:00</b></div>
+
+  <details>
+    <summary>Son oturumlar</summary>
+    <ul id="history"></ul>
+  </details>
+
+  <div id="syncLine" class="sync"></div>
+  <button id="openBoard" class="board">🏆 Arkadaş tablosu</button>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

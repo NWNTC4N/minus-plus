@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eksi Saat · Arkadaş Tablosu</title>
+  <link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Eksi Saat</h1>
+        <div id="groupLine" class="muted"></div>
+      </div>
+      <div class="actions">
+        <button id="copyLink" class="ghost" hidden>🔗 Linki kopyala</button>
+        <button id="changeCfg" class="ghost" hidden>Grubu değiştir</button>
+      </div>
+    </header>
+
+    <section id="setup" hidden>
+      <h2>Gruba bağlan</h2>
+      <p class="muted">Grubu kuran kişiden Supabase URL'sini, anahtarı ve grup kodunu al. Ya da önce demoya bak.</p>
+      <label>Supabase URL <input id="cfgUrl" placeholder="https://xxxxxxxx.supabase.co"></label>
+      <label>Anahtar (publishable / anon) <input id="cfgKey" placeholder="sb_publishable_..."></label>
+      <label>Grup kodu <input id="cfgGroup" placeholder="gtu-ee-calisma"></label>
+      <div class="row">
+        <button id="connect">Bağlan</button>
+        <button id="demo" class="ghost">Demoyu gör</button>
+      </div>
+      <p id="setupErr" class="err"></p>
+    </section>
+
+    <section id="board" hidden>
+      <h2>Şu an</h2>
+      <div id="live" class="cards"></div>
+
+      <div class="rank-head">
+        <h2>Sıralama</h2>
+        <div class="tabs">
+          <button data-range="today" class="tab active">Bugün</button>
+          <button data-range="week" class="tab">Bu hafta</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>#</th><th>Kişi</th><th class="r">Net</th><th class="r">Çalışma</th><th class="r">Kayıp</th><th class="r" title="Çalışmanın YouTube ders videolarından gelen kısmı">🎬 YouTube</th></tr></thead>
+        <tbody id="rank"></tbody>
+      </table>
+      <p id="err" class="err"></p>
+      <p class="muted small">Her 15 saniyede bir yenilenir. 🎬 YouTube: çalışma süresinin yapay zekânın ders videosu saydığı videolardan gelen kısmı. ⚠️ işareti: o kişinin eklentisi 2 dakikadan uzun süredir veri göndermiyor (Chrome kapalı, internet yok ya da eklentiyi kapattı 👀).</p>
+    </section>
+  </main>
+  <script src="board.js"></script>
+</body>
+</html>

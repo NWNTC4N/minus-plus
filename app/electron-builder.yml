@@ -1,0 +1,64 @@
+# Minus+ kurulum dosyaları (electron-builder)
+#   Windows: npm run dist:win  → release/Minus-Plus-Setup-<sürüm>.exe
+#   macOS:   GitHub Actions'taki Mac makinesinde derlenir (Mac sürümü ancak bir Mac'te derlenebilir)
+# Yayınlama (GitHub Releases) .github/workflows/release.yml içinde; depo sahibi ve adı oradan verilir.
+
+appId: com.minusplus.app
+productName: Minus+
+copyright: Copyright © 2026 Ahmet Umut Can
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - out/**
+  - package.json
+
+# Ana süreç bu dosyaları process.resourcesPath altında arar (simge, tepsi simgesi, release.json)
+extraResources:
+  - from: resources
+    to: .
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  artifactName: Minus-Plus-Setup-${version}.${ext}
+
+nsis:
+  oneClick: true          # tek tıkla kurulum, yönetici izni istemez
+  perMachine: false
+  shortcutName: Minus+
+  uninstallDisplayName: Minus+
+  deleteAppDataOnUninstall: false
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]  # Apple Silicon (M1/M2/M3...) ve Intel için ayrı dosyalar
+  icon: build/icon.png
+  category: public.app-category.productivity
+  artifactName: Minus-Plus-${version}-${arch}.${ext}
+  # Apple geliştirici hesabı yok: "ad-hoc" imza. Apple Silicon'da uygulamanın açılabilmesi için gerekli.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    NSCameraUsageDescription: Minus+ kamera ile ders başında olup olmadığını ve telefona bakıp bakmadığını anlar. Görüntü bilgisayarından çıkmaz; sadece görüntülü çalışma odasına girersen arkadaşlarına gider.
+    NSMicrophoneUsageDescription: Görüntülü çalışma odasında arkadaşlarınla konuşabilmen için. Mikrofon odaya girince kapalı başlar.
+    LSUIElement: false
+
+dmg:
+  title: Minus+ ${version}
+  contents:
+    - x: 140
+      y: 190
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications
+
+# Yayınlama ayarı (GitHub Releases) burada değil, .github/workflows/release.yml'de komut satırından
+# verilir: depo sahibi ve adı orada belli. Yerel derleme (npm run dist:win) hiçbir yere yüklemez.

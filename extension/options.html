@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Eksi Saat — Ayarlar</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>Eksi Saat · Ayarlar</h1>
+
+    <section>
+      <h2>Yasaklı siteler</h2>
+      <p class="hint">Bu sitelerde geçen her saniye sayacından düşülür. Her satıra bir alan adı yaz (ör. <code>tiktok.com</code>). Alt alan adları da dahildir: <code>youtube.com</code> yazınca <code>m.youtube.com</code> da sayılır.</p>
+      <textarea id="blocklist" rows="10" spellcheck="false"></textarea>
+      <button id="resetList" class="ghost">Varsayılan listeye dön</button>
+    </section>
+
+    <section>
+      <h2>Sayaç kuralları</h2>
+      <label>Kaç dakika fare/klavye kullanılmazsa çalışma sayacı dursun?
+        <input id="idleMinutes" type="number" min="1" max="120" step="1">
+      </label>
+      <p class="hint">Yasaklı sitede video izlerken boşta olsan bile geri sayım devam eder.</p>
+      <label>Chrome dışındaki bir uygulamadayken (PDF okuyucu, Word, IDE…)
+        <select id="outsideChrome">
+          <option value="study">Çalışma say (ileri)</option>
+          <option value="pause">Sayacı durdur</option>
+        </select>
+      </label>
+      <p class="hint">Not: Eklenti Chrome dışındaki uygulamaları (Steam, Discord, oyunlar) göremez. Bunun için yol haritasındaki masaüstü yardımcısı gerekecek.</p>
+    </section>
+
+    <section>
+      <h2>YouTube ders videosu tespiti</h2>
+      <p class="hint">Açıkken YouTube'daki videolar ayrı ayrı değerlendirilir: ders videosu çalışma sayılır, eğlence videosu geri saydırır. Shorts her zaman eğlencedir. Sırası şöyle: aşağıdaki kanal listen → YouTube'un kendi kategorisi (Eğitim / Oyun / Müzik…) → yapay zekâ. Yapay zekâ için Supabase bağlantısı ve README'deki <code>classify-video</code> fonksiyonu gerekir.</p>
+      <label class="check"><input id="aiVideoCheck" type="checkbox"> YouTube videolarını ders / eğlence diye ayır</label>
+      <label>Her zaman ders sayılan kanallar (her satıra bir kanal adı, YouTube'da göründüğü gibi)
+        <textarea id="studyChannels" rows="4" spellcheck="false" placeholder="MIT OpenCourseWare&#10;3Blue1Brown&#10;Khan Academy"></textarea>
+      </label>
+      <button id="clearVerdicts" class="ghost">Kaydedilmiş video kararlarını sıfırla</button>
+      <span id="clearResult" class="hint"></span>
+    </section>
+
+    <section>
+      <h2>Alarm</h2>
+      <p class="hint">Oturum açıkken yasaklı bir siteye girildiği anda çalar. Mola verdiysen ya da oturum yoksa çalmaz.</p>
+      <label class="check"><input id="alarmEnabled" type="checkbox"> Alarm sesi çal</label>
+      <label>Ses
+        <select id="alarmSound">
+          <option value="siren">Siren (en sinir bozucu)</option>
+          <option value="beep">Bip bip</option>
+          <option value="bell">Zil (daha yumuşak)</option>
+        </select>
+      </label>
+      <label>Ses düzeyi <input id="alarmVolume" type="range" min="0.05" max="1" step="0.05"></label>
+      <label>Yasaklı sitede kalmaya devam edersen
+        <select id="alarmRepeatMin">
+          <option value="0">Sadece girişte çal</option>
+          <option value="1">Her 1 dakikada tekrar çal</option>
+          <option value="2">Her 2 dakikada tekrar çal</option>
+          <option value="5">Her 5 dakikada tekrar çal</option>
+        </select>
+      </label>
+      <label class="check"><input id="notifyEnabled" type="checkbox"> Ekranın köşesinde bildirim de göster</label>
+      <button id="testAlarm" class="ghost">🔊 Sesi dene</button>
+    </section>
+
+    <section>
+      <h2>Arkadaş tablosu (Supabase)</h2>
+      <p class="hint">Grubu kuran kişi README'deki adımlarla bir Supabase projesi açar ve URL, anahtar ve grup kodunu herkese verir.</p>
+      <label>Kullanıcı adın <input id="username" maxlength="32" placeholder="umut"></label>
+      <label>Grup kodu <input id="groupCode" maxlength="64" placeholder="gtu-ee-calisma"></label>
+      <label>Supabase proje URL'si <input id="supabaseUrl" placeholder="https://xxxxxxxx.supabase.co"></label>
+      <label>Supabase anahtarı (publishable / anon) <input id="supabaseKey" placeholder="sb_publishable_... ya da eyJ..."></label>
+      <label class="check"><input id="shareSite" type="checkbox"> Arkadaşlarım hangi sitede vakit kaybettiğimi görebilsin</label>
+      <button id="test" class="ghost">Bağlantıyı test et</button>
+      <span id="testResult" class="hint"></span>
+    </section>
+
+    <div class="save">
+      <button id="save">Kaydet</button>
+      <span id="saved"></span>
+    </div>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

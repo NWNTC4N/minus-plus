@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minus+ · ders çalışırken ileri, dikkat dağılınca geri sayan sayaç</title>
+<meta name="description" content="Minus+ ders çalışırken ileri, TikTok'a, oyuna ya da telefona geçince geri sayar. Arkadaşlarınla grup kur, görüntülü çalışma odasında birlikte çalış.">
+<link rel="icon" href="icon.png">
+<style>
+@font-face { font-family: 'Bricolage'; src: url(font-latin.woff2) format('woff2'); font-weight: 200 800; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
+@font-face { font-family: 'Bricolage'; src: url(font-latin-ext.woff2) format('woff2'); font-weight: 200 800; unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+:root {
+  --bg: #07080c; --text: #f1f2f6; --muted: #a6acbb; --lamp: #ffb547; --study: #79a8ff; --loss: #ff5a68;
+  --edge: rgba(255,255,255,.09); --glass: rgba(16,19,28,.72);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; color: var(--text); font: 16px/1.6 'Bricolage', system-ui, sans-serif; background: var(--bg);
+  min-height: 100vh; overflow-x: hidden;
+}
+/* Gece odası: pencere, lamba ışığı, masa */
+.scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; perspective: 900px; }
+.scene::before { /* lamba ışığı */
+  content: ''; position: absolute; left: 50%; top: -20vh; width: 120vmax; height: 90vmax; transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(255,181,71,.22), rgba(255,181,71,.05) 55%, transparent 75%);
+}
+.window {
+  position: absolute; right: 7vw; top: 12vh; width: min(34vw, 380px); aspect-ratio: 3/4; border-radius: 10px;
+  background: linear-gradient(#0c1430, #1a2850 70%, #26304f); border: 10px solid #1a1712;
+  box-shadow: inset 0 0 60px rgba(0,0,0,.6), 0 30px 80px rgba(0,0,0,.6); transform: rotateY(-14deg); opacity: .55;
+}
+.window::before { content: ''; position: absolute; left: 22%; top: 14%; width: 46px; height: 46px; border-radius: 50%; background: #f4ecd2; box-shadow: 0 0 40px rgba(244,236,210,.6); }
+.window::after { /* şehir ışıkları */
+  content: ''; position: absolute; inset: auto 0 0 0; height: 38%;
+  background:
+    radial-gradient(2px 2px at 10% 30%, #ffd27a 60%, transparent), radial-gradient(2px 2px at 24% 60%, #ffd27a 60%, transparent),
+    radial-gradient(2px 2px at 38% 40%, #9ec1ff 60%, transparent), radial-gradient(2px 2px at 55% 70%, #ffd27a 60%, transparent),
+    radial-gradient(2px 2px at 70% 35%, #ffd27a 60%, transparent), radial-gradient(2px 2px at 86% 55%, #9ec1ff 60%, transparent),
+    linear-gradient(transparent 10%, #0a0d18 10%, #0a0d18 35%, transparent 35%, transparent 45%, #0b0f1c 45%);
+}
+.desk { position: absolute; left: -10vw; right: -10vw; bottom: -14vh; height: 34vh; background: linear-gradient(#3a2618, #20140c); transform: rotateX(62deg); transform-origin: bottom; box-shadow: 0 -30px 80px rgba(0,0,0,.6); }
+
+main { max-width: 980px; margin: 0 auto; padding: 28px 22px 80px; }
+header { display: flex; align-items: center; justify-content: space-between; }
+.logo { font-weight: 800; font-size: 22px; letter-spacing: -.02em; display: inline-flex; align-items: center; gap: 10px; }
+.logo img { width: 34px; height: 34px; }
+.logo .word span { color: var(--lamp); }
+header a { color: var(--muted); text-decoration: none; font-weight: 600; }
+header a:hover { color: var(--text); }
+
+.hero { padding: 9vh 0 6vh; max-width: 640px; }
+h1 { font-size: clamp(38px, 7vw, 66px); line-height: 1.02; letter-spacing: -.035em; margin: 0 0 18px; font-weight: 800; }
+h1 .up { color: var(--study); text-shadow: 0 0 30px rgba(121,168,255,.45); }
+h1 .down { color: var(--loss); text-shadow: 0 0 30px rgba(255,90,104,.45); }
+.lead { font-size: 19px; color: var(--muted); margin: 0 0 30px; }
+
+/* Basılabilir 3B tuşlar */
+.key {
+  --face: #262b38; --side: #12151d; --txt: var(--text); --lift: 6px;
+  display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 14px; border: 0;
+  font: 700 16px 'Bricolage', system-ui, sans-serif; color: var(--txt); text-decoration: none; cursor: pointer;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--face) 88%, #fff), var(--face));
+  box-shadow: 0 var(--lift) 0 var(--side), 0 calc(var(--lift) + 8px) 18px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.18);
+  transform: translateY(0); transition: transform .12s, box-shadow .12s, filter .12s; margin-bottom: var(--lift);
+}
+.key:hover { transform: translateY(-2px); filter: brightness(1.08); }
+.key:active { transform: translateY(var(--lift)); box-shadow: 0 0 0 var(--side), 0 2px 6px rgba(0,0,0,.5); }
+.key:focus-visible { outline: 3px solid var(--study); outline-offset: 4px; }
+.key.primary { --face: var(--lamp); --side: #b9741a; --txt: #1b1205; }
+.key small { font-weight: 600; opacity: .7; }
+.key svg { width: 20px; height: 20px; }
+.downloads { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: flex-start; }
+.meta { margin-top: 14px; color: var(--muted); font-size: 14px; min-height: 22px; }
+
+.sum {
+  display: inline-grid; grid-template-columns: auto auto; gap: 2px 18px; margin: 34px 0 0; padding: 16px 20px; border-radius: 16px;
+  background: var(--glass); border: 1px solid var(--edge); backdrop-filter: blur(12px); font-variant-numeric: tabular-nums;
+}
+.sum b { text-align: right; }
+.sum .p { color: var(--study); } .sum .m { color: var(--loss); }
+.sum .t { border-top: 1px solid var(--edge); padding-top: 6px; margin-top: 4px; font-weight: 800; }
+
+section { margin-top: 70px; }
+h2 { font-size: 30px; letter-spacing: -.02em; margin: 0 0 18px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.card { padding: 20px; border-radius: 18px; background: var(--glass); border: 1px solid var(--edge); backdrop-filter: blur(12px); }
+.card h3 { margin: 0 0 6px; font-size: 18px; }
+.card p, .card li { color: var(--muted); margin: 0; }
+.card ol { margin: 8px 0 0; padding-left: 20px; }
+.card li + li { margin-top: 6px; }
+.card b { color: var(--text); }
+.card .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(255,181,71,.16); color: var(--lamp); margin-bottom: 8px; }
+kbd { font: 600 13px ui-monospace, monospace; padding: 1px 6px; border-radius: 6px; background: #1d2230; border: 1px solid var(--edge); color: var(--text); }
+footer { margin-top: 80px; color: var(--muted); font-size: 14px; }
+footer a { color: var(--muted); }
+@media (max-width: 720px) { .window { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="scene" aria-hidden="true"><div class="window"></div><div class="desk"></div></div>
+<main>
+  <header>
+    <span class="logo"><img src="icon.png" alt=""><span class="word">Minus<span>+</span></span></span>
+    <a href="#kurulum">Kurulum</a>
+  </header>
+
+  <div class="hero">
+    <h1>Ders çalışırken <span class="up">ileri</span>, dikkatin dağılınca <span class="down">geri</span> sayar.</h1>
+    <p class="lead">Minus+ hangi programın açık olduğuna, istersen kamerayla telefona bakıp bakmadığına göre süreni tutar. Arkadaşlarınla grup kur, kimin gerçekten çalıştığını gör, görüntülü odada birlikte çalış.</p>
+
+    <div class="downloads" id="downloads">
+      <a class="key primary" id="dl-win" href="#" data-asset="win">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zm0 13 7.5 1.1v-7H3zm8.5 1.3L21 21.2V12.6h-9.5zm0-15.6v7.4H21V2.8z"/></svg>
+        Windows için indir
+      </a>
+      <a class="key" id="dl-mac-arm" href="#" data-asset="arm64">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.4 1-1.4 1.3-2.7 1.4-2.8-.1 0-2.6-1-2.4-4.2zM13.9 5c.7-.9 1.2-2 1-3.2-1 0-2.2.7-3 1.6-.6.7-1.2 1.9-1 3 1.1.1 2.3-.6 3-1.4z"/></svg>
+        Mac <small>Apple Silicon (M1, M2, M3…)</small>
+      </a>
+      <a class="key" id="dl-mac-x64" href="#" data-asset="x64">Mac <small>Intel</small></a>
+    </div>
+    <p class="meta" id="meta" aria-live="polite">Son sürüm aranıyor…</p>
+
+    <div class="sum" aria-label="Örnek hesap">
+      <span>Ders</span><b class="p">+3:00:00</b>
+      <span>TikTok</span><b class="m">−5:00:00</b>
+      <span class="t">Net</span><b class="t m">−2:00:00</b>
+    </div>
+  </div>
+
+  <section>
+    <h2>Neler yapıyor</h2>
+    <div class="grid">
+      <div class="card"><h3>Kendiliğinden sayar</h3><p>Kod, PDF, Word, ders videosu açıkken ileri; oyun, dizi, sosyal medya açıkken geri. Ekranı ikiye bölsen de görünen her pencereye bakar.</p></div>
+      <div class="card"><h3>YouTube'u ayırt eder</h3><p>Açtığın videonun ders mi eğlence mi olduğuna yapay zekâ karar verir. Ders videosu ileri sayar, vlog geri.</p></div>
+      <div class="card"><h3>Kamera ile telefon takibi</h3><p>İstersen kamera telefonu elinde görünce geri sayar, masadan kalkınca durur. Görüntü bilgisayarından çıkmaz.</p></div>
+      <div class="card"><h3>Gruplar ve çalışma odası</h3><p>Arkadaşlarının net süresini canlı gör. En fazla 6 kişilik görüntülü odada birbirinizi görerek çalışın; görüntü doğrudan aranızda gider.</p></div>
+    </div>
+  </section>
+
+  <section id="kurulum">
+    <h2>Kurulum</h2>
+    <div class="grid">
+      <div class="card">
+        <span class="tag">Windows</span>
+        <h3>Windows 10 / 11</h3>
+        <ol>
+          <li>İndirdiğin <b>Minus-Plus-Setup</b> dosyasını aç.</li>
+          <li>Mavi <b>"Windows bilgisayarınızı korudu"</b> uyarısı çıkarsa <b>Ek bilgi → Yine de çalıştır</b>'a bas. Uygulama imzasız olduğu için çıkıyor.</li>
+          <li>Kurulum tek tıkla biter. Yeni sürümler kendiliğinden iner; "Yeni sürüm hazır" deyince <b>Yeniden başlat</b>'a basman yeterli.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <span class="tag">macOS</span>
+        <h3>Mac</h3>
+        <ol>
+          <li>Hangi Mac'in olduğunu öğrenmek için: Sol üstteki elma menüsü → <b>Bu Mac Hakkında</b>. "Çip: Apple M…" yazıyorsa <b>Apple Silicon</b>, "İşlemci: Intel" yazıyorsa <b>Intel</b> dosyasını indir.</li>
+          <li>.dmg dosyasını aç, <b>Minus+</b>'ı <b>Applications</b> klasörüne sürükle.</li>
+          <li>İlk açılışta "Apple doğrulayamadı" uyarısı çıkar. <b>Sistem Ayarları → Gizlilik ve Güvenlik</b>'e git, en altta <b>Yine de Aç</b>'a bas.</li>
+          <li>Uygulama <b>Ekran Kaydı</b> izni ister: hangi pencerenin açık olduğunu görmek için gerekli, ekranın kaydedilmez. Uygulamadaki adımları izle.</li>
+          <li>Yeni sürüm çıkınca uygulama haber verir; indirip aynı şekilde kurarsın. Mac bazen izinleri yeniden sorabilir.</li>
+        </ol>
+        <p style="margin-top:10px">Uyarı yerine "hasarlı" mesajı çıkarsa Terminal'de şunu çalıştır: <kbd>xattr -cr /Applications/Minus+.app</kbd></p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Gizlilik</h2>
+    <div class="card">
+      <p>Kamera görüntüsü bilgisayarında işlenir, kaydedilmez ve gönderilmez; tek istisna, kendin girdiğin görüntülü çalışma odası. Orada da görüntü doğrudan arkadaşlarına gider, sunucudan geçmez. Sunucuya giden: çalışma ve kayıp süren, hangi durumda olduğun (istersen hangi programda olduğun) ve sınıflandırılması için YouTube video adları.</p>
+    </div>
+  </section>
+
+  <footer>Minus+ · <a id="releases" href="#">Tüm sürümler</a></footer>
+</main>
+
+<script>
+// Depo bilgisi bu sayfanın adresinden çıkarılır: https://KULLANICI.github.io/DEPO/
+const owner = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : ''
+const repo = location.pathname.split('/').filter(Boolean)[0] || ''
+const releasesUrl = owner && repo ? `https://github.com/${owner}/${repo}/releases/latest` : '#'
+document.getElementById('releases').href = releasesUrl.replace(/\/latest$/, '')
+const meta = document.getElementById('meta')
+const links = { win: document.getElementById('dl-win'), arm64: document.getElementById('dl-mac-arm'), x64: document.getElementById('dl-mac-x64') }
+for (const a of Object.values(links)) a.href = releasesUrl
+
+// Bilgisayara uygun düğmeyi öne al
+const ua = navigator.userAgent
+if (/Mac/.test(ua) && !/iPhone|iPad/.test(ua)) {
+  links.win.classList.remove('primary'); links.arm64.classList.add('primary')
+  document.getElementById('downloads').prepend(links.arm64, links.x64)
+  navigator.userAgentData?.getHighEntropyValues?.(['architecture']).then((v) => {
+    if (v.architecture === 'x86') { links.arm64.classList.remove('primary'); links.x64.classList.add('primary'); links.x64.after(links.arm64) }
+  }).catch(() => {})
+}
+
+if (owner && repo) {
+  fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((rel) => {
+      const find = (re) => rel.assets.find((x) => re.test(x.name))
+      const mb = (x) => (x ? ` · ${Math.round(x.size / 1048576)} MB` : '')
+      const win = find(/\.exe$/i), arm = find(/arm64\.dmg$/i), x64 = find(/x64\.dmg$/i)
+      if (win) links.win.href = win.browser_download_url
+      if (arm) links.arm64.href = arm.browser_download_url
+      if (x64) links.x64.href = x64.browser_download_url
+      const date = new Date(rel.published_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })
+      meta.textContent = `Sürüm ${rel.tag_name.replace(/^v/, '')} · ${date}${mb(win)}`
+    })
+    .catch(() => { meta.textContent = `Henüz yayınlanmış bir sürüm yok ya da GitHub'a ulaşılamadı. Düğmeler sürümler sayfasını açar.` })
+} else {
+  meta.textContent = `Önizleme: sayfa GitHub Pages'te yayınlanınca indirme bağlantıları kendiliğinden dolar.`
+}
+</script>
+</body>
+</html>
