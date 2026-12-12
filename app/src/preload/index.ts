@@ -36,6 +36,12 @@ const api = {
     return () => ipcRenderer.removeListener('update', h)
   },
   installUpdate: (): void => ipcRenderer.send('update:install'),
+  minimize: (): void => ipcRenderer.send('app:minimize'),
+  onWinState: (cb: (state: 'minimize' | 'hide' | 'restore' | 'show') => void): (() => void) => {
+    const h = (_e: unknown, st: 'minimize' | 'hide' | 'restore' | 'show') => cb(st)
+    ipcRenderer.on('win', h)
+    return () => ipcRenderer.removeListener('win', h)
+  },
   openUrl: (url: string): void => ipcRenderer.send('app:open-url', url)
 }
 

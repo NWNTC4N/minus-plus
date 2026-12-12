@@ -8,7 +8,7 @@ import { applyCamera, classify, type CameraAttention, type Classified, type Sett
 import { resolveYouTube, forgetExcept } from './youtube'
 import { addUnknown } from './usage'
 import { playAlarm, notify } from './alarm'
-import { fmt, liveTotals } from './time'
+import { fmt, liveTotals, startOfToday } from './time'
 import type { ForegroundInfo, SessionRow } from './types'
 
 const HEARTBEAT_EVERY_MS = 20_000
@@ -171,5 +171,25 @@ export function useTracker(userId: string, deviceId: string | null, settings: Se
     return s
   }, [call, setSession])
 
-  return { session, offset: offsetRef.current, fg, current, error, busy, start, pause, end }
+  /** Son oturumu ya da bugünün tamamını sıfırla (çalışma ve kayıp birlikte). Başarılıysa true. */
+  const reset = useCallback(async (scope: 'session' | 'today'): Promise<boolean> => {
+    setBusy(true)
+    try {
+      const { data, error: e } = await supabase.rpc('reset_session', { p_scope: scope, p_from: startOfToday().toISOString() })
+      if (e) throw e
+      setError(null)
+      setSession((data as SessionRow | null)?.id ? (data as SessionRow) : null)
+      return true
+    } catch (e) {
+      // Ham hataya bak: errText "fonksiyon bulunamadı"yı genel "schema_v2 kurulu değil" mesajına çeviriyor
+      const raw = `${(e as { message?: string })?.message || ''} ${(e as { code?: string })?.code || ''}`
+      setError(/reset_session|could not find the function|PGRST202|42883/i.test(raw)
+        ? 'Sıfırlama sunucuda henüz kurulu değil: Supabase SQL Editor\'da reset_session.sql çalıştırılmalı.' : errText(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }, [setSession])
+
+  return { session, offset: offsetRef.current, fg, current, error, busy, start, pause, end, reset }
 }

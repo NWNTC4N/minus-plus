@@ -32,6 +32,27 @@ export interface Peer extends Meta {
 type Signal =
   | { kind: 'offer' | 'answer'; sdp: RTCSessionDescriptionInit }
   | { kind: 'ice'; candidate: RTCIceCandidateInit }
+  | { kind: 'restart' } // "bağlantımız koptu, baştan kur" (teklifi gönderen tarafa)
+
+const HEAL_AFTER_MS = 12_000  // bu kadar süredir bağlanamamış kişiyle bağlantı baştan kurulur
+
+// Kapanmakta olan kanallar. supabase-js aynı adlı kanalı kapanırken listeden "adına göre" siler;
+// aynı odaya hemen yeniden girilirse yeni kanalı da silmesin diye önce eskisinin kapanması beklenir.
+const closing = new Map<string, Promise<void>>()
+
+/** Kanalı en fazla ~1,5 sn bekleyerek kapatır (internet yokken sunucudan cevap beklemeye takılmaz). */
+function dropChannel(ch: RealtimeChannel): Promise<void> {
+  const topic = ch.topic
+  const p = (async () => {
+    try { await ch.unsubscribe(1500) } catch { /* zaten kapalı */ }
+    try { ch.teardown() } catch { /* */ }
+    const rt = supabase.realtime as unknown as { channels: RealtimeChannel[] }
+    if (rt.channels?.includes(ch)) rt.channels = rt.channels.filter((c) => c !== ch)
+  })()
+  closing.set(topic, p)
+  p.finally(() => { if (closing.get(topic) === p) closing.delete(topic) })
+  return p
+}
 
 function iceServers(): RTCIceServer[] {
   const list: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
@@ -53,6 +74,8 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(true)
   const [screen, setScreen] = useState(false)
+  const [net, setNet] = useState<'ok' | 'reconnecting'>('ok')
+  const [joinedAt, setJoinedAt] = useState(0)
 
   // Bağlantı döngüsünün okuduğu değişmeyen nesneler
   const R = useRef({
@@ -63,6 +86,10 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
     streams: new Map<string, MediaStream>(),
     local: null as MediaStream | null, camTrack: null as MediaStreamTrack | null, screenTrack: null as MediaStreamTrack | null,
     mic: false, cam: true, screen: false, statusTimer: 0 as unknown as ReturnType<typeof setInterval>,
+    born: new Map<string, number>(),     // bağlantının kurulmaya başladığı an
+    okAt: new Map<string, number>(),     // en son "bağlı" görüldüğü an
+    nudged: new Map<string, number>(),   // karşıya en son "baştan kur" denen an
+    seen: new Map<string, number>(),     // kişinin odada ilk görüldüğü an
     getStatus
   }).current
   R.getStatus = getStatus
@@ -97,7 +124,7 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
 
   const closePeer = useCallback((pid: string) => {
     R.pcs.get(pid)?.close()
-    R.pcs.delete(pid); R.pending.delete(pid); R.streams.delete(pid)
+    R.pcs.delete(pid); R.pending.delete(pid); R.streams.delete(pid); R.born.delete(pid); R.okAt.delete(pid)
   }, [R])
 
   const makePc = useCallback((pid: string): RTCPeerConnection => {
@@ -105,6 +132,7 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
     if (pc) return pc
     pc = new RTCPeerConnection({ iceServers: iceServers() })
     R.pcs.set(pid, pc)
+    R.born.set(pid, Date.now())
     // Kendi ses ve görüntümüzü ekle (ekran paylaşılıyorsa görüntü yerine ekran)
     const ls = R.local
     if (ls) {
@@ -121,11 +149,8 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
     }
     pc.onconnectionstatechange = () => {
       const st = pc!.connectionState
-      if (st === 'connected') capBitrate(pc!)
-      // Bağlantı koptuysa teklifi gönderen taraf ICE'ı yeniden başlatır
-      if (st === 'failed' && R.peerId < pid) {
-        pc!.createOffer({ iceRestart: true }).then(async (o) => { await pc!.setLocalDescription(o); send(pid, { kind: 'offer', sdp: o }) }).catch(() => {})
-      }
+      if (st === 'connected') { R.okAt.set(pid, Date.now()); capBitrate(pc!) }
+      // Kopma ve bekleyen bağlantılar heal() döngüsünde baştan kurulur
       publish()
     }
     return pc
@@ -141,7 +166,14 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
   const onSignal = useCallback(async ({ from, to, sig }: { from: string; to: string; sig: Signal }) => {
     if (to !== R.peerId) return
     try {
+      if (sig.kind === 'restart') {
+        if (R.peerId < from) { closePeer(from); publish(); await call(from) }
+        return
+      }
       if (sig.kind === 'offer') {
+        // Bağlı ve kararlı bir bağlantıya gelen teklif yeniden anlaşmadır; aksi hâlde eskiyi at, baştan kur
+        const old = R.pcs.get(from)
+        if (old && (old.connectionState !== 'connected' || old.signalingState !== 'stable')) closePeer(from)
         const pc = makePc(from)
         await pc.setRemoteDescription(sig.sdp)
         const answer = await pc.createAnswer()
@@ -169,7 +201,33 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
     } catch (e) {
       console.warn('görüşme sinyali işlenemedi', e)
     }
-  }, [R, makePc, send])
+  }, [R, makePc, send, closePeer, call, publish])
+
+  /** Kopan ya da uzun süredir kurulamayan bağlantıları baştan kur (5 sn'de bir ve internet geri gelince). */
+  const heal = useCallback(() => {
+    if (!R.channel) return
+    const now = Date.now()
+    for (const pid of R.metas.keys()) {
+      if (pid === R.peerId) continue
+      const pc = R.pcs.get(pid)
+      const st = pc?.connectionState
+      if (st === 'connected') { R.okAt.set(pid, now); continue }
+      const since = Math.max(R.born.get(pid) || 0, R.okAt.get(pid) || 0)
+      const bad = st === 'failed' || st === 'closed' || (!!pc && now - since > HEAL_AFTER_MS) || (!pc && R.peerId < pid)
+      if (!bad && pc) continue
+      // Teklifi bekleyen taraf: kişi yeni geldiyse teklifin gelmesine fırsat ver
+      if (!pc && R.peerId > pid && now - (R.seen.get(pid) || now) < HEAL_AFTER_MS) continue
+      if (R.peerId < pid) {
+        closePeer(pid)
+        call(pid).catch(() => {})
+      } else if (now - (R.nudged.get(pid) || 0) > HEAL_AFTER_MS) {
+        // Teklifi karşı taraf gönderir; ona "baştan kur" de
+        R.nudged.set(pid, now)
+        send(pid, { kind: 'restart' })
+      }
+    }
+    publish()
+  }, [R, closePeer, call, send, publish])
 
   const onPresence = useCallback(() => {
     const ch = R.channel
@@ -180,8 +238,10 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
       const m = state[key][0]
       if (m?.peerId) next.set(m.peerId, m)
     }
-    // Ayrılanları kapat
+    // Ayrılanları kapat, yeni gelenlerin geliş anını not et
     for (const pid of R.pcs.keys()) if (!next.has(pid)) closePeer(pid)
+    for (const pid of next.keys()) if (!R.seen.has(pid)) R.seen.set(pid, Date.now())
+    for (const pid of R.seen.keys()) if (!next.has(pid)) { R.seen.delete(pid); R.nudged.delete(pid) }
     R.metas = next
     // Yeni gelenlere teklifi küçük kimlikli taraf gönderir
     for (const pid of next.keys()) {
@@ -190,21 +250,25 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
     publish()
   }, [R, closePeer, call, publish])
 
-  const cleanup = useCallback(async () => {
+  // Odadan çık: ekran ANINDA boşalır; kanal arka planda (en fazla ~1,5 sn) kapanır
+  const cleanup = useCallback(() => {
     clearInterval(R.statusTimer)
     for (const pid of [...R.pcs.keys()]) closePeer(pid)
-    if (R.channel) { await R.channel.untrack().catch(() => {}); await supabase.removeChannel(R.channel); R.channel = null }
+    const ch = R.channel
+    R.channel = null
+    if (ch) dropChannel(ch)
     R.local?.getTracks().forEach((t) => t.stop())
     R.screenTrack?.stop()
     R.local = null; R.camTrack = null; R.screenTrack = null; R.screen = false
     R.metas = new Map(); R.streams = new Map()
-    setLocal(null); setPeers([]); setScreen(false); setGroupId(null)
+    R.nudged = new Map(); R.seen = new Map()
+    setLocal(null); setPeers([]); setScreen(false); setGroupId(null); setNet('ok'); setJoinedAt(0)
   }, [R, closePeer])
 
   const leave = useCallback(() => { cleanup() }, [cleanup])
 
   const join = useCallback(async (gid: string, gname: string) => {
-    if (R.channel) await cleanup()
+    if (R.channel) cleanup()
     setJoining(true); setErr(null)
     try {
       // 1) Kamera ve mikrofon (kamera açılamazsa sadece sesle gir)
@@ -228,7 +292,8 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
       await supabase.realtime.setAuth()
       R.peerId = `${userId}:${crypto.randomUUID().slice(0, 8)}`
       // Aynı adla açık bir "bakış" kanalı varsa kapat: supabase-js aynı adlı kanalı tekrar kullanır
-      for (const c of supabase.getChannels()) if (c.topic === `realtime:call:${gid}`) await supabase.removeChannel(c)
+      for (const c of supabase.getChannels()) if (c.topic === `realtime:call:${gid}`) dropChannel(c)
+      await closing.get(`realtime:call:${gid}`)
       const ch = supabase.channel(`call:${gid}`, { config: { private: true, presence: { key: R.peerId }, broadcast: { self: false } } })
       R.channel = ch
       ch.on('broadcast', { event: 'sig' }, ({ payload }) => onSignal(payload))
@@ -236,9 +301,18 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
 
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Odaya bağlanılamadı (zaman aşımı).')), 12000)
+        let first = true
         ch.subscribe((status, e) => {
-          if (status === 'SUBSCRIBED') { clearTimeout(timer); resolve() }
+          if (R.channel !== ch) return
+          // Odaya girdikten sonraki olaylar: internet koptu / geri geldi (supabase-js kendisi yeniden bağlanır)
+          if (!first) {
+            if (status === 'SUBSCRIBED') { setNet('ok'); ch.track(myMeta()).catch(() => {}); heal() }
+            else setNet('reconnecting')
+            return
+          }
+          if (status === 'SUBSCRIBED') { first = false; clearTimeout(timer); resolve() }
           if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            first = false
             clearTimeout(timer)
             reject(new Error(/unauthorized|policy|denied/i.test(e?.message || '')
               ? 'Odaya giriş izni yok. Sunucuda call_realtime.sql çalıştırılmış olmalı.'
@@ -253,27 +327,27 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
       if (others >= MAX_PEOPLE) throw new Error(`Oda dolu (en fazla ${MAX_PEOPLE} kişi).`)
 
       await ch.track(myMeta())
-      R.statusTimer = setInterval(() => { R.channel?.track(myMeta()) }, STATUS_EVERY_MS)
-      setGroupId(gid); setGroupName(gname)
+      R.statusTimer = setInterval(() => { R.channel?.track(myMeta()).catch(() => {}); heal() }, STATUS_EVERY_MS)
+      setGroupId(gid); setGroupName(gname); setJoinedAt(Date.now()); setNet('ok')
     } catch (e) {
       setErr(/NotAllowed|Permission/i.test(String(e)) ? 'Kamera/mikrofon izni verilmedi.' : errText(e))
-      await cleanup()
+      cleanup()
     } finally {
       setJoining(false)
     }
-  }, [R, cleanup, onSignal, onPresence, myMeta, userId])
+  }, [R, cleanup, onSignal, onPresence, myMeta, userId, heal])
 
   const toggleMic = useCallback(() => {
     R.mic = !R.mic
     R.local?.getAudioTracks().forEach((t) => { t.enabled = R.mic })
-    setMic(R.mic); R.channel?.track(myMeta())
+    setMic(R.mic); R.channel?.track(myMeta()).catch(() => {})
   }, [R, myMeta])
 
   const toggleCam = useCallback(() => {
     if (!R.camTrack) return
     R.cam = !R.cam
     R.camTrack.enabled = R.cam
-    setCam(R.cam); R.channel?.track(myMeta())
+    setCam(R.cam); R.channel?.track(myMeta()).catch(() => {})
   }, [R, myMeta])
 
   // Ekran paylaşımı: bağlantıyı yeniden kurmadan görüntü kaynağını değiştirir
@@ -288,7 +362,7 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
   const stopScreen = useCallback(async () => {
     R.screenTrack?.stop(); R.screenTrack = null; R.screen = false
     await replaceVideo(R.camTrack)
-    setScreen(false); R.channel?.track(myMeta())
+    setScreen(false); R.channel?.track(myMeta()).catch(() => {})
   }, [R, replaceVideo, myMeta])
 
   const toggleScreen = useCallback(async () => {
@@ -300,7 +374,7 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
       t.onended = () => { if (R.screenTrack === t) stopScreen() }
       R.screenTrack = t; R.screen = true
       await replaceVideo(t)
-      setScreen(true); R.channel?.track(myMeta())
+      setScreen(true); R.channel?.track(myMeta()).catch(() => {})
     } catch (e) {
       if (!/NotAllowed|AbortError/i.test(String(e))) setErr('Ekran paylaşılamadı: ' + errText(e))
     }
@@ -309,12 +383,14 @@ export function useCall(userId: string, name: string, getStatus: () => Status) {
   // Uygulama kapanırken ya da çıkış yapılırken odadan düzgünce ayrıl
   useEffect(() => {
     const bye = () => { R.channel?.untrack() }
+    const online = () => { setTimeout(heal, 1500) } // internet geri geldi: beklemeden onar
     window.addEventListener('beforeunload', bye)
-    return () => { window.removeEventListener('beforeunload', bye); cleanup() }
-  }, [R, cleanup])
+    window.addEventListener('online', online)
+    return () => { window.removeEventListener('beforeunload', bye); window.removeEventListener('online', online); cleanup() }
+  }, [R, cleanup, heal])
 
   return {
-    groupId, groupName, joining, err, setErr, local, peers, mic, cam, screen,
+    groupId, groupName, joining, err, setErr, local, peers, mic, cam, screen, net, joinedAt,
     screenTrack: screen ? R.screenTrack : null,
     join, leave, toggleMic, toggleCam, toggleScreen
   }
@@ -344,7 +420,7 @@ export function useRoomPeek(groupId: string | null, enabled = true) {
     return () => {
       alive = false
       // Odaya girilirken bu kanal zaten kapatılmış olabilir; o zaman dokunma (aynı adlı oda kanalını da silerdi)
-      if (ch && supabase.getChannels().includes(ch)) supabase.removeChannel(ch)
+      if (ch && supabase.getChannels().includes(ch)) dropChannel(ch)
     }
   }, [groupId, enabled])
   return { count, names }

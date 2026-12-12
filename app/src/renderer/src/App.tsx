@@ -4,6 +4,7 @@ import { supabase, errText } from './supabase'
 import { useSettings, type CameraAttention } from './settings'
 import { useCall, type Status as CallStatus } from './call/useCall'
 import { CallScreen } from './call/CallScreen'
+import { CallAudio, MiniCall } from './call/MiniCall'
 import { SystemCards } from './ui/SystemCards'
 import { useTracker } from './useTracker'
 import { Login } from './screens/Login'
@@ -147,6 +148,27 @@ function SignedIn({ userId, email }: { userId: string; email: string }) {
   }
   const call = useCall(userId, profile?.display_name || profile?.username || 'Ben', myStatus)
 
+  // Küçük oda penceresi: odadayken ana pencere küçültülünce / tepsiye gizlenince açılır, geri gelince kapanır
+  const [mini, setMini] = useState(false)
+  useEffect(() => window.eksi.onWinState?.((st) => setMini(st === 'minimize' || st === 'hide')), [])
+  useEffect(() => { if (!call.groupId) setMini(false) }, [call.groupId])
+
+  // Odaya girince kameradaki dikkat takibi (telefon, masada mı) da açılsın: odadayken de sayaç
+  // telefonu görsün. Takibi oda açtıysa odadan çıkınca kapanır; kullanıcı Kamera sekmesinden
+  // kendisi açtıysa açık kalır.
+  const camByCall = useRef(false)
+  useEffect(() => {
+    if (call.groupId && !cam.running && !cam.loading) {
+      camByCall.current = true
+      cam.start()
+      cam.addLog('Çalışma odası: kamera takibi açıldı', true)
+    } else if (!call.groupId && camByCall.current) {
+      camByCall.current = false
+      if (cam.running) cam.stop()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call.groupId])
+
   // Odayı bu ekranın durumuna göre ayarla: sekme kameranın baktığı köşe, oturum odanın ışığı
   const ready = !!profile?.username
   const mood = moodOf(tracker.session)
@@ -200,7 +222,8 @@ function SignedIn({ userId, email }: { userId: string; email: string }) {
         <PageSwitch id={tab} index={idx}>
           {tab === 'timer' && <Timer userId={userId} {...tracker} />}
           {tab === 'groups' && (call.groupId
-            ? <CallScreen call={call} myName={profile.display_name || profile.username} myStatus={myStatus()} />
+            ? <CallScreen call={call} myName={profile.display_name || profile.username} myStatus={myStatus()}
+                onPopOut={() => { setMini(true); window.eksi.minimize?.() }} />
             : <Groups userId={userId} room={{ inCall: call.groupId, joining: call.joining, join: call.join }} />)}
           {tab === 'camera' && <CameraScreen cam={cam} />}
           {tab === 'settings' && (
@@ -209,6 +232,12 @@ function SignedIn({ userId, email }: { userId: string; email: string }) {
           )}
         </PageSwitch>
       </main>
+      {call.groupId && <CallAudio peers={call.peers} />}
+      {call.groupId && (
+        <MiniCall call={call} open={mini} myName={profile.display_name || profile.username}
+          myMode={moodOf(tracker.session) === 'study' ? 'study' : moodOf(tracker.session) === 'distract' ? 'distract' : ''}
+          onBack={() => { setMini(false); window.eksi.show() }} onClosed={() => setMini(false)} />
+      )}
       <nav className="dock" aria-label="Bölümler">
         {TABS.map(([id, label, icon]) => (
           <button key={id} className={`key ${tab === id ? 'active' : ''}`} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>

@@ -1,7 +1,7 @@
 {
   "name": "eksi-saat",
   "productName": "Minus+",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ders çalışırken ileri, dikkat dağıtıcılarda geri sayan kronometre",
   "author": "Ahmet Umut Can",
   "private": true,

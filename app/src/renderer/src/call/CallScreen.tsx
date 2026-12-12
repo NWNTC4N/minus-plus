@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Call, Peer, Status } from './useCall'
 import { MAX_PEOPLE } from './useCall'
 import { fmt } from '../time'
 import { Icon } from '../ui/Icon'
+import { duration } from './MiniCall'
 
 function statusText(s: Status): { text: string; cls: string } {
   if (s.mode === 'paused') return { text: 'Molada', cls: 'idle' }
@@ -12,7 +13,8 @@ function statusText(s: Status): { text: string; cls: string } {
   return { text: 'Oturum yok', cls: 'off' }
 }
 
-function Video({ stream, muted, mirror }: { stream: MediaStream | null; muted?: boolean; mirror?: boolean }) {
+// Ses gizli <audio> katmanından (CallAudio) çalar; kutulardaki videolar hep sessiz
+function Video({ stream, mirror }: { stream: MediaStream | null; mirror?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const v = ref.current
@@ -20,7 +22,7 @@ function Video({ stream, muted, mirror }: { stream: MediaStream | null; muted?: 
     if (v.srcObject !== stream) v.srcObject = stream
     if (stream) v.play().catch(() => {})
   }, [stream, stream?.getTracks().length])
-  return <video ref={ref} autoPlay playsInline muted={muted} className={mirror ? 'mirror' : ''} />
+  return <video ref={ref} autoPlay playsInline muted className={mirror ? 'mirror' : ''} />
 }
 
 function Tile({ name, stream, mic, cam, screen, status, me, conn }: {
@@ -33,10 +35,8 @@ function Tile({ name, stream, mic, cam, screen, status, me, conn }: {
   return (
     <figure className={`tile tile-${st.cls} ${screen ? 'is-screen' : ''}`}>
       {showVideo
-        ? <Video stream={stream} muted={me} mirror={me && !screen} />
+        ? <Video stream={stream} mirror={me && !screen} />
         : <div className="tile-avatar" aria-hidden>{name.slice(0, 1).toUpperCase()}</div>}
-      {/* Uzaktaki sesi video kapalıyken de çal */}
-      {!me && !showVideo && stream && <Video stream={stream} />}
       <figcaption>
         <span className="tile-name">{name}{me && ' (sen)'}</span>
         {!mic && <span className="tile-muted" title="Mikrofonu kapalı" aria-label="mikrofonu kapalı"><Icon name="micOff" size={14} /></span>}
@@ -50,20 +50,25 @@ function Tile({ name, stream, mic, cam, screen, status, me, conn }: {
   )
 }
 
-export function CallScreen({ call, myName, myStatus }: { call: Call; myName: string; myStatus: Status }) {
+export function CallScreen({ call, myName, myStatus, onPopOut }: { call: Call; myName: string; myStatus: Status; onPopOut: () => void }) {
   const n = call.peers.length + 1
-  const myStream = call.screen && call.screenTrack ? new MediaStream([call.screenTrack]) : call.local
+  const screenStream = useMemo(() => (call.screenTrack ? new MediaStream([call.screenTrack]) : null), [call.screenTrack])
+  const myStream = call.screen && screenStream ? screenStream : call.local
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t) }, [])
   return (
     <div className="call">
       <div className="call-head">
         <div>
           <div className="group-name">{call.groupName}</div>
-          <span className="muted small">Çalışma odası · {n}/{MAX_PEOPLE} kişi</span>
+          <span className="muted small">Çalışma odası · {n}/{MAX_PEOPLE} kişi · <b className="call-time">{duration(Date.now() - call.joinedAt)}</b></span>
         </div>
         <span className="live-pill" title="Görüntün şu an bu odadaki arkadaşlarına gidiyor">
           <i /> Görüntün paylaşılıyor
         </span>
       </div>
+
+      {call.net === 'reconnecting' && <p className="call-net" role="status">Bağlantı koptu, yeniden bağlanıyor… Odadan çıkmana gerek yok.</p>}
 
       <div className={`tiles n${Math.min(n, 6)}`}>
         <Tile me name={myName} stream={myStream} mic={call.mic} cam={call.cam} screen={call.screen} status={myStatus} />
@@ -87,6 +92,9 @@ export function CallScreen({ call, myName, myStatus }: { call: Call; myName: str
         <button className={`key round ${call.screen ? 'on' : ''}`} onClick={call.toggleScreen} aria-pressed={call.screen}
           aria-label={call.screen ? 'Ekran paylaşımını durdur' : 'Ekranı paylaş'} title={call.screen ? 'Ekran paylaşımını durdur' : 'Ekranı paylaş'}>
           <Icon name="screen" />
+        </button>
+        <button className="key round on" onClick={onPopOut} aria-label="Küçük pencereye geç" title="Küçük pencereye geç (Minus+ küçülür, kameralar köşede kalır)">
+          <Icon name="pip" />
         </button>
         <button className="key danger leave" onClick={call.leave}>
           <Icon name="phoneOff" /> Ayrıl

@@ -11,6 +11,7 @@ import { setupUpdates } from './updater'
 
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
+let miniWin: BrowserWindow | null = null // görüntülü odanın küçük penceresi
 let quitting = false
 const watcher = new ForegroundWatcher()
 const startHidden = process.argv.includes('--hidden') // Windows açılışında tepsiye gizli başla
@@ -65,11 +66,42 @@ function createWindow(): void {
     }
   })
 
-  // Arayüzdeki dış bağlantılar sistem tarayıcısında açılsın
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+  // Arayüzdeki dış bağlantılar sistem tarayıcısında açılsın. Tek istisna: görüntülü odanın küçük
+  // penceresi (arayüz about:blank'i "minus-mini" adıyla açar ve içine kameraları kendisi çizer).
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName === 'minus-mini' && win) {
+      const wa = screen.getDisplayMatching(win.getBounds()).workArea
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 320, height: 268, x: wa.x + wa.width - 336, y: wa.y + wa.height - 284,
+          frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: true, minimizable: false,
+          maximizable: false, fullscreenable: false, backgroundColor: '#07080c', title: 'Minus+ odası',
+          icon: resource('icon.png'),
+          // Ana pencereyle AYNI olmalı: farklı olursa Electron pencereyi ayrı süreçte açar, window.open
+          // null döner ve arayüz içine ne çizebilir ne de onu kapatabilir (siyah, kapanmayan pencere).
+          webPreferences: { sandbox: false, contextIsolation: true }
+        }
+      }
+    }
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  win.webContents.on('did-create-window', (child) => {
+    child.setAlwaysOnTop(true, 'floating')
+    child.setVisibleOnAllWorkspaces(true)
+    miniWin = child
+    child.on('closed', () => { if (miniWin === child) miniWin = null })
+  })
+
+  // Pencere küçültülünce / tepsiye gizlenince arayüz küçük oda penceresini açar, geri gelince kapatır
+  win.on('minimize', () => send('win', 'minimize'))
+  win.on('hide', () => send('win', 'hide'))
+  // Ana pencere geri gelince küçük pencere kalmasın (arayüz de kapatır; bu, ikinci güvence)
+  const closeMini = () => { if (miniWin && !miniWin.isDestroyed()) miniWin.close() }
+  win.on('restore', () => { send('win', 'restore'); closeMini() })
+  win.on('show', () => { send('win', 'show'); closeMini() })
+  win.on('closed', closeMini)
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) win.loadURL(devUrl)
@@ -164,6 +196,7 @@ app.whenReady().then(() => {
 
   ipcMain.on('tray:update', (_e, tooltip: string) => tray?.setToolTip(String(tooltip).slice(0, 120)))
   ipcMain.on('app:show', () => showWindow())
+  ipcMain.on('app:minimize', () => win?.minimize())
   ipcMain.handle('app:get-autostart', () => app.getLoginItemSettings().openAtLogin)
   ipcMain.handle('app:set-autostart', (_e, on: boolean) => {
     app.setLoginItemSettings({ openAtLogin: Boolean(on), args: ['--hidden'] })

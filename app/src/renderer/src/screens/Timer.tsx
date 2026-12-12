@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { fmt, liveTotals, short, startOfToday } from '../time'
 import type { Classified } from '../settings'
@@ -16,14 +16,16 @@ interface Props {
   start: () => Promise<void>
   pause: (p: boolean) => Promise<void>
   end: () => Promise<SessionRow | null>
+  reset: (scope: 'session' | 'today') => Promise<boolean>
 }
 
 type Done = Pick<SessionRow, 'id' | 'started_at' | 'ended_at' | 'study_ms' | 'distract_ms'>
 
-export function Timer({ userId, session, offset, current, busy, error, start, pause, end }: Props) {
+export function Timer({ userId, session, offset, current, busy, error, start, pause, end, reset }: Props) {
   const [, force] = useState(0)
   const [history, setHistory] = useState<Done[]>([])
   const [confirmEnd, setConfirmEnd] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
 
   useEffect(() => { const t = setInterval(() => force((x) => x + 1), 1000); return () => clearInterval(t) }, [])
 
@@ -63,6 +65,18 @@ export function Timer({ userId, session, offset, current, busy, error, start, pa
     loadHistory()
   }
 
+  // Son oturum: açık olan, yoksa en son biten
+  const last = session ? { study: t.study, distract: t.distract } : history[0]
+    ? { study: Number(history[0].study_ms), distract: Number(history[0].distract_ms) } : null
+  const todayParts = history.filter((h) => Date.parse(h.started_at) >= sod)
+    .reduce((a, h) => ({ study: a.study + Number(h.study_ms), distract: a.distract + Number(h.distract_ms) }),
+      session ? { study: t.study, distract: t.distract } : { study: 0, distract: 0 })
+
+  async function doReset(scope: 'session' | 'today') {
+    const ok = await reset(scope)
+    if (ok) { setResetOpen(false); loadHistory() }
+  }
+
   return (
     <div className={`timer mode-${mode}`}>
       <div className="status" role="status">{status}</div>
@@ -89,6 +103,14 @@ export function Timer({ userId, session, offset, current, busy, error, start, pa
           </button>
         )}
       </div>
+
+      {(session || history.length > 0) && (
+        <button className="link reset-link" onClick={() => setResetOpen(true)}>Süreyi sıfırla</button>
+      )}
+      {resetOpen && (
+        <ResetDialog last={last} today={todayParts} busy={busy} error={error}
+          onPick={doReset} onClose={() => setResetOpen(false)} />
+      )}
 
       <div className="here">
         <span className="lbl">Bu bilgisayarda</span>
@@ -192,5 +214,41 @@ function WeekChart({ history, live }: { history: Done[]; live: { study: number; 
         )
       })}
     </ul>
+  )
+}
+
+function ResetDialog({ last, today, busy, error, onPick, onClose }: {
+  last: { study: number; distract: number } | null
+  today: { study: number; distract: number }
+  busy: boolean; error: string | null
+  onPick: (scope: 'session' | 'today') => void
+  onClose: () => void
+}) {
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    first.current?.focus()
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
+  const line = (v: { study: number; distract: number }) =>
+    `Çalışma ${fmt(v.study, false)} ve kayıp ${fmt(v.distract, false)} silinir`
+  return (
+    <div className="dialog-back" onClick={onClose}>
+      <div className="dialog card" role="dialog" aria-modal="true" aria-labelledby="reset-title" onClick={(e) => e.stopPropagation()}>
+        <h3 id="reset-title">Neyi sıfırlamak istiyorsun?</h3>
+        <p className="muted">Sayaç boşuna saydıysa kullan. Çalışma ve kayıp birlikte sıfırlanır, gruptakiler de yeni hâlini görür. Geri alınamaz.</p>
+        <button ref={first} className="choice" disabled={busy || !last} onClick={() => onPick('session')}>
+          <b>Son oturumu</b>
+          <span>{last ? line(last) : 'Oturum yok'}</span>
+        </button>
+        <button className="choice" disabled={busy} onClick={() => onPick('today')}>
+          <b>Bugünün tamamını</b>
+          <span>{line(today)}</span>
+        </button>
+        {error && <p className="error">{error}</p>}
+        <button className="link" onClick={onClose}>Vazgeç</button>
+      </div>
+    </div>
   )
 }

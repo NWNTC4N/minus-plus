@@ -81,6 +81,8 @@ declare global {
       relaunch: () => void
       onUpdate: (cb: (u: UpdateInfo) => void) => () => void
       installUpdate: () => void
+      minimize: () => void
+      onWinState: (cb: (state: 'minimize' | 'hide' | 'restore' | 'show') => void) => () => void
       openUrl: (url: string) => void
     }
   }

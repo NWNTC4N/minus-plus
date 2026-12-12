@@ -17,6 +17,7 @@ const PATHS = {
   micOff: <><path d="M15 9.5V5.5a3 3 0 0 0-5.7-1.3" /><path d="M9 9v2.5a3 3 0 0 0 4.9 2.3" /><path d="M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.6 2.8" /><path d="M12 18v3.5" /><path d="m3 3 18 18" /></>,
   cameraOff: <><path d="M10.5 6.5h4a2 2 0 0 1 2 2v3l5-3v9l-2.2-1.3" /><path d="M16.5 16.5a2 2 0 0 1-2 1H5a2.5 2.5 0 0 1-2.5-2.5V9A2.5 2.5 0 0 1 5 6.5" /><path d="m3 3 18 18" /></>,
   screen: <><rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 21h8M12 17v4" /><path d="m9.5 10.5 2.5-2.5 2.5 2.5M12 8v5" /></>,
+  pip: <><rect x="2.5" y="4.5" width="19" height="15" rx="2" /><rect x="12" y="12" width="7" height="5" rx="1" /></>,
   phoneOff: <><path d="M3 15.5c5-4.7 13-4.7 18 0l-2.3 2.6-3.6-1.4-.4-2.6a10 10 0 0 0-5.4 0l-.4 2.6-3.6 1.4z" /></>
 } as const
 
